@@ -19,3 +19,10 @@ h2 { font-size:clamp(1.7rem,3.5vw,2.5rem); line-height:1.15; }
   .photo { background:linear-gradient(135deg,#2c6b47,#0f3321); background-size:cover; background-position:center; }
 }
 @media (prefers-reduced-motion:reduce) { html { scroll-behavior:auto; } * { transition:none!important; } }
+
+/* Телефон: страница не должна двигаться влево и вправо */
+html, body { max-width:100%; overflow-x:clip; overscroll-behavior-x:none; }
+main, main .grid > * { min-width:0; }
+.field { min-width:0; max-width:100%; }
+input[type=date], input[type=time] { -webkit-appearance:none; appearance:none; min-height:3.1rem; }
+h1, h2, h3, h4 { overflow-wrap:break-word; }
