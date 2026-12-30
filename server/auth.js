@@ -1,3 +1,4 @@
+
 // Accounts, roles and data tables. Stored in data/app.json
 import fs from 'node:fs'
 import path from 'node:path'
@@ -63,9 +64,16 @@ export function registerAuth(app, { env, here, limit, admin }) {
     if (!user?.hash || !goodPassword(password) || !crypto.timingSafeEqual(Buffer.from(user.hash), Buffer.from(scrypt(password, user.salt)))) return res.status(401).json({ error: 'Неверный email или пароль' })
     res.json(session(user))
   })
-  // Ends every session of this account
   app.post('/api/auth/logout', (req, res) => { const user = current(req); if (user) { user.v++; save() } res.json({ ok: true }) })
-  app.get('/api/auth/me', (req, res) => { const user = current(req); user ? res.json(view(user)) : res.status(401).json({ error: 'Войдите' }) })
+app.get('/api/auth/me', (req, res) => {
+  const user = current(req)
+
+  if (user) {
+    return res.json(view(user))
+  }
+
+  return res.status(401).json({ error: 'Войдите' })
+})
   app.post('/api/auth/verify', limit(20, 'verify'), json, (req, res) => {
     const user = verify(req.body?.token, 'verify')
     if (!user) return res.status(400).json({ error: 'Ссылка устарела' })
@@ -87,12 +95,10 @@ export function registerAuth(app, { env, here, limit, admin }) {
     const info = r?.ok ? await r.json() : null
     if (!info || info.aud !== env.GOOGLE_CLIENT_ID || String(info.email_verified) !== 'true') return res.status(401).json({ error: 'Google не подтвердил вход' })
     const user = store.users.find(u => u.email === clean(info.email)) || create(clean(info.email))
-    // Someone else may have registered this email without proving it: drop that password and its sessions
     if (!user.verified) { delete user.hash; delete user.salt; user.v++; user.verified = true }
     save(); res.json(session(user))
   })
 
-  // User management: the site owner (ADMIN_PASSWORD) assigns roles
   app.get('/api/admin/users', admin, (_req, res) => res.json(store.users.map(view)))
   app.patch('/api/admin/users/:id', admin, json, (req, res) => {
     const user = store.users.find(u => u.id === req.params.id)
@@ -101,7 +107,6 @@ export function registerAuth(app, { env, here, limit, admin }) {
   })
   app.delete('/api/admin/users/:id', admin, (req, res) => { store.users = store.users.filter(u => u.id !== req.params.id); save(); res.json({ ok: true }) })
 
-  // Data tables. Staff (manager, admin) can edit; everyone can read only tables marked public
   const staff = req => ['manager', 'admin'].includes(current(req)?.role)
   const table = req => schema.find(t => t.name === req.params.table)
   const pick = (t, body) => Object.fromEntries(t.fields.map(f => [f.name, String(body?.[f.name] ?? '').slice(0, /photo|image/i.test(f.name) ? 600000 : 5000)]))
@@ -116,7 +121,10 @@ export function registerAuth(app, { env, here, limit, admin }) {
     const t = table(req)
     if (!t || !staff(req)) return res.status(403).json({ error: 'Нет доступа' })
     const row = { id: crypto.randomUUID(), ...pick(t, req.body) }
-    ;(store.rows[t.name] ||= []).push(row); save(); res.json(row)
+    const rows = store.rows[t.name] || (store.rows[t.name] = [])
+    rows.push(row)
+    save()
+    res.json(row)
   })
   app.put('/api/data/:table/:id', json, (req, res) => {
     const t = table(req), row = t && (store.rows[t.name] || []).find(r => r.id === req.params.id)

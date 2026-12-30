@@ -1,5 +1,9 @@
-// Fills every [data-table] block with cards from a public table, with search
+
+// Fills every [data-table] block with cards from a public table
+/* global document, MutationObserver */
+
 const boxes = () => document.querySelectorAll('[data-table]:not([data-done])')
+
 async function fill(box) {
   box.dataset.done = '1'
   const name = box.dataset.table
@@ -13,15 +17,22 @@ async function fill(box) {
       if (key === 'id' || !value || /^[0-9a-f-]{36}$/.test(value)) continue
       const photo = /photo|image/i.test(key)
       const el = document.createElement(photo ? 'img' : 'p')
-      if (photo) Object.assign(el, { src: value, alt: '' }); else el.textContent = key === 'price' ? value + ' сом' : value
+      if (photo) Object.assign(el, { src: value, alt: '' })
+      else el.textContent = key === 'price' ? value + ' сом' : value
       el.style.cssText = photo ? 'width:100%;height:180px;object-fit:cover' : 'padding:6px 14px 0' + (/title|name/.test(key) ? ';font-weight:600' : '')
-      photo ? card.prepend(el) : card.append(el)
+
+      if (photo) {
+        card.prepend(el)
+      } else {
+        card.append(el)
+      }
     }
     return card
   })
   search.oninput = () => cards.forEach(c => { c.hidden = !c.textContent.toLowerCase().includes(search.value.toLowerCase()) })
   box.replaceChildren(search, ...cards)
 }
+
 const run = () => boxes().forEach(fill)
 new MutationObserver(run).observe(document.documentElement, { childList: true, subtree: true })
 run()

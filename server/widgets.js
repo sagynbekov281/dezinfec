@@ -1,4 +1,7 @@
+
 // Owner widgets, set up on /manage: opening hours, promo timer, before/after, price calculator, waiter call
+/* global document, location */
+
 (async () => {
   const w = await fetch('/api/widgets').then(r => r.json()).catch(() => null)
   if (!w) return
@@ -14,7 +17,6 @@
   }
   const add = (label, open) => { const b = h('button', btn, label); b.onclick = open; dock.append(b) }
 
-  // Hours like 09:00-20:00, Bishkek time (UTC+6); closing after midnight works too
   const m = /^(\d\d):(\d\d)\D+(\d\d):(\d\d)$/.exec(w.hours || '')
   if (m) {
     const now = new Date(Date.now() + 6 * 3600e3), t = now.getUTCHours() * 60 + now.getUTCMinutes(), from = m[1] * 60 + +m[2], to = m[3] * 60 + +m[4]

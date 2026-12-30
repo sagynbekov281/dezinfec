@@ -1,3 +1,4 @@
+
 // Blog, reviews with moderation, mini CRM and newsletter. Stored in data/extras.json
 import fs from 'node:fs'
 import path from 'node:path'
@@ -35,14 +36,12 @@ export function registerExtras(app, { env, here, limit, admin, db }) {
     store.widgets = { hours: text(b.hours, 30), promo: text(b.promo, 200), promoEnd: text(b.promoEnd, 30), calc: text(b.calc, 5000), before: photo(b.before), after: photo(b.after), waiter: !!b.waiter }
     save(); res.json({ ok: true })
   })
-  // Loyalty card: every 6th visit is free
   app.post('/api/manage/loyalty', admin, json, (req, res) => {
     const phone = text(req.body?.phone, 30).replace(/\D/g, '')
     if (phone.length < 9) return res.status(400).json({ error: 'Укажите телефон' })
     const card = (store.loyalty ||= {}), count = (card[phone] || 0) + 1
     card[phone] = count; save(); res.json({ count, free: count % 6 === 0 })
   })
-  // Order status and gift certificates: the guest checks a code on /status
   app.get('/status', (req, res) => {
     const code = text(req.query.code, 40).toUpperCase(), item = (store.codes || []).find(c => c.code === code)
     res.send(page('Проверить заказ или сертификат', '<form><input name="code" placeholder="Номер" required><button>Проверить</button></form>' + (code ? '<p><b>' + (item ? esc(item.status) : 'Номер не найден') + '</b></p>' : '')))
@@ -86,7 +85,11 @@ export function registerExtras(app, { env, here, limit, admin, db }) {
     let sent = 0, failed = 0
     for (const s of (await db.listSubscribers()).slice(0, 100)) {
       const r = await fetch('https://api.resend.com/emails', { method: 'POST', headers: { Authorization: 'Bearer ' + env.RESEND_API_KEY, 'Content-Type': 'application/json' }, body: JSON.stringify({ from: env.MAIL_FROM || 'onboarding@resend.dev', to: s.email, subject, text: body }) }).catch(() => null)
-      r?.ok ? sent++ : failed++
+      if (r?.ok) {
+        sent++
+      } else {
+        failed++
+      }
       await new Promise(done => setTimeout(done, 600))
     }
     res.json({ sent, failed })
