@@ -1,0 +1,25 @@
+<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Кухня</title>
+<style>body{font-family:system-ui;background:#111;color:#fff;margin:16px}input,button{font:inherit;padding:12px;margin:4px}article{border:2px solid #f59e0b;border-radius:12px;padding:16px;margin:10px 0;font-size:24px;white-space:pre-line}</style>
+<div id="root"></div>
+<script>
+const root = document.getElementById('root')
+let token = '', seen = 0, sound
+const api = async (url, method = 'GET', body) => { const r = await fetch('/api/' + url, { method, headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token }, body: body && JSON.stringify(body) }); if (!r.ok) throw new Error(); return r.json() }
+const h = (tag, props = {}, ...kids) => { const el = Object.assign(document.createElement(tag), props); el.append(...kids.flat()); return el }
+const beep = () => { const o = sound.createOscillator(); o.connect(sound.destination); o.frequency.value = 880; o.start(); o.stop(sound.currentTime + 0.4) }
+async function show() {
+  try {
+    const orders = await api('kitchen'), newest = Math.max(0, ...orders.map(o => o.id))
+    if (newest > seen) { if (seen) beep(); seen = newest }
+    root.replaceChildren(h('h1', {}, 'Заказы: ' + orders.length), ...orders.map(o => h('article', {},
+      (o.form === 'waiter' ? 'ВЫЗОВ ОФИЦИАНТА\n' : '') + 'Стол ' + (o.data.table || '?') + '\n' + Object.entries(o.data).filter(([k, v]) => k !== 'table' && Number(v) > 0).map(([k, v]) => v + ' × ' + k).join('\n'), h('br'),
+      h('button', { onclick: async () => { await api('kitchen/' + o.id, 'POST'); show() } }, 'Готово'))))
+  } catch { document.title = 'Кухня: нет связи' }
+}
+const password = h('input', { type: 'password', placeholder: 'Пароль администратора' })
+root.append(password, h('button', { onclick: async () => {
+  sound = new AudioContext()
+  try { token = (await api('admin/login', 'POST', { password: password.value })).token } catch { return alert('Неверный пароль') }
+  show(); setInterval(show, 5000)
+} }, 'Открыть кухню'))
+</script></html>

@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Admin</title>
+<style>
+  body { margin: 0; font: 14px system-ui, sans-serif; background: #0e0e12; color: #e4e4e7; }
+  main { max-width: 980px; margin: 0 auto; padding: 24px; }
+  h1 { font-size: 20px; margin: 0 0 16px; }
+  .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .space { justify-content: space-between; }
+  button, input, select { font: inherit; padding: 8px 12px; border-radius: 8px; border: 1px solid #3f3f46; background: #18181b; color: inherit; }
+  button { cursor: pointer; } button.primary { background: #7c3aed; border-color: #7c3aed; }
+  button.on { background: #7c3aed33; border-color: #7c3aed; }
+  .card { border: 1px solid #27272a; border-radius: 12px; padding: 14px; margin: 10px 0; background: #15151a; }
+  .muted { color: #a1a1aa; font-size: 12px; } .err { color: #f87171; }
+  table { width: 100%; border-collapse: collapse; } td, th { text-align: left; padding: 8px; border-bottom: 1px solid #27272a; vertical-align: top; }
+</style>
+</head>
+<body>
+<main id="app"></main>
+<script>
+const root = document.getElementById('app')
+let token = sessionStorage.getItem('admin-token') || ''
+let data = null
+let tab = 'submissions'
+let message = ''
+
+// Everything is built with textContent, so visitor input can never run as HTML
+const h = (tag, props = {}, ...kids) => {
+  const el = document.createElement(tag)
+  for (const [key, value] of Object.entries(props)) {
+    if (key.startsWith('on')) el.addEventListener(key.slice(2), value)
+    else if (key === 'class') el.className = value
+    else el.setAttribute(key, value)
+  }
+  for (const kid of kids.flat()) el.append(kid instanceof Node ? kid : document.createTextNode(String(kid ?? '')))
+  return el
+}
+const money = (cents, currency) => { try { return new Intl.NumberFormat(undefined, { style: 'currency', currency: currency.toUpperCase() }).format(cents / 100) } catch { return (cents / 100).toFixed(2) + ' ' + currency } }
+const when = ms => new Date(ms).toLocaleString()
+
+async function api(path, options = {}) {
+  const response = await fetch(path, { ...options, headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token, ...(options.headers || {}) } })
+  if (response.status === 401) { token = ''; data = null; sessionStorage.removeItem('admin-token'); render(); throw new Error('Signed out') }
+  return response
+}
+async function load() { data = await (await api('/api/admin/data')).json(); render() }
+async function remove(kind, id) { if (confirm('Delete this entry?')) { await api('/api/admin/' + kind + '/' + id, { method: 'DELETE' }); await load() } }
+async function setStatus(id, status) { await api('/api/admin/orders/' + id, { method: 'PATCH', body: JSON.stringify({ status }) }); await load() }
+async function download(kind) {
+  const blob = await (await api('/api/admin/export/' + kind)).blob()
+  const link = h('a', { href: URL.createObjectURL(blob), download: kind + '.csv' })
+  link.click(); URL.revokeObjectURL(link.href)
+}
+
+function loginView() {
+  const input = h('input', { type: 'password', placeholder: 'Admin password', autofocus: '' })
+  const go = async () => {
+    const response = await fetch('/api/admin/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ password: input.value }) })
+    const body = await response.json()
+    if (!response.ok) { message = body.error; return render() }
+    token = body.token; message = ''; sessionStorage.setItem('admin-token', token); render()
+  }
+  input.addEventListener('keydown', event => { if (event.key === 'Enter') go() })
+  return h('div', {}, h('h1', {}, 'Админка'), h('div', { class: 'row' }, input, h('button', { class: 'primary', onclick: go }, 'Войти')), h('p', { class: 'err' }, message))
+}
+
+function submissionsView() {
+  if (!data.submissions.length) return h('p', { class: 'muted' }, 'Заявок пока нет.')
+  return data.submissions.map(item => h('div', { class: 'card' },
+    h('div', { class: 'row space' }, h('b', {}, item.form), h('span', { class: 'muted' }, when(item.created_at))),
+    Object.entries(item.data).map(([key, value]) => h('div', {}, h('span', { class: 'muted' }, key + ': '), value)),
+    h('button', { onclick: () => remove('submissions', item.id) }, 'Удалить')))
+}
+function subscribersView() {
+  if (!data.subscribers.length) return h('p', { class: 'muted' }, 'Подписчиков пока нет.')
+  return h('table', {}, h('tr', {}, h('th', {}, 'Email'), h('th', {}, 'Date'), h('th')),
+    data.subscribers.map(item => h('tr', {}, h('td', {}, item.email), h('td', { class: 'muted' }, when(item.created_at)), h('td', {}, h('button', { onclick: () => remove('subscribers', item.id) }, 'Удалить')))))
+}
+function ordersView() {
+  if (!data.orders.length) return h('p', { class: 'muted' }, 'No orders yet.')
+  const statuses = ['new', 'pending', 'paid', 'shipped', 'done', 'cancelled', 'failed']
+  return data.orders.map(order => h('div', { class: 'card' },
+    h('div', { class: 'row space' }, h('b', {}, 'Order #' + order.id + ' · ' + money(order.total, order.currency)), h('span', { class: 'muted' }, when(order.created_at))),
+    order.items.map(line => h('div', {}, line.qty + ' x ' + line.title + ' (' + money(line.price, order.currency) + ')')),
+    h('div', { class: 'muted' }, [order.name, order.email, order.notes].filter(Boolean).join(' · ')),
+    h('div', { class: 'row' }, 'Status:', h('select', { onchange: event => setStatus(order.id, event.target.value) }, statuses.map(s => h('option', s === order.status ? { value: s, selected: '' } : { value: s }, s))))))
+}
+
+function statsView() {
+  const days = Object.entries(data.stats || {}).sort().reverse().slice(0, 30)
+  if (!days.length) return h('p', { class: 'muted' }, 'Посещений пока нет.')
+  return h('table', {}, h('tr', {}, h('th', {}, 'День'), h('th', {}, 'Просмотры')), days.map(([day, n]) => h('tr', {}, h('td', {}, day), h('td', {}, String(n)))))
+}
+
+async function showUsers() {
+  const call = (url, method = 'GET', body) => fetch('/api/admin/users' + url, { method, headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token }, body: body && JSON.stringify(body) }).then(r => r.ok ? r.json() : Promise.reject())
+  try {
+    const users = await call('')
+    root.replaceChildren(h('button', { onclick: () => render() }, 'Назад'), h('h1', {}, 'Пользователи (' + users.length + ')'),
+      h('table', {}, users.map(u => h('tr', {}, h('td', {}, u.email), h('td', {}, u.verified ? 'подтверждён' : 'не подтверждён'),
+        h('td', {}, h('select', { onchange: e => call('/' + u.id, 'PATCH', { role: e.target.value }).catch(() => alert('Не сохранено')) }, ['user', 'manager', 'admin'].map(r => h('option', r === u.role ? { value: r, selected: '' } : { value: r }, r)))),
+        h('td', {}, h('button', { onclick: () => { if (confirm('Удалить пользователя?')) call('/' + u.id, 'DELETE').then(showUsers) } }, 'Удалить'))))))
+  } catch { alert('Не удалось загрузить пользователей') }
+}
+
+function dashboard() {
+  const tabs = [['submissions', 'Заявки'], ['subscribers', 'Подписчики'], ['orders', 'Заказы']]
+  if (tab === 'stats') return h('div', {}, h('button', { onclick: () => { tab = 'submissions'; render() } }, 'Назад'), h('h1', {}, 'Статистика'), statsView())
+  const view = { submissions: submissionsView, subscribers: subscribersView, orders: ordersView }[tab]()
+  return h('div', {},
+    h('div', { class: 'row space' }, h('h1', {}, data.site + ' · Admin'), h('button', { onclick: () => { token = ''; data = null; sessionStorage.removeItem('admin-token'); render() } }, 'Sign out')),
+    h('div', { class: 'row' }, h('button', { onclick: () => { tab = 'stats'; render() } }, 'Статистика'), h('button', { onclick: showUsers }, 'Пользователи'), tabs.map(([key, label]) => h('button', { class: key === tab ? 'on' : '', onclick: () => { tab = key; render() } }, label + ' (' + data[key].length + ')')), h('button', { onclick: () => download(tab) }, 'Download CSV')),
+    view)
+}
+
+function render() {
+  root.replaceChildren()
+  if (!token) return root.append(loginView())
+  if (!data) { load().catch(() => {}); return root.append(h('p', {}, 'Loading…')) }
+  root.append(dashboard())
+}
+render()
+</script>
+</body>
+</html>

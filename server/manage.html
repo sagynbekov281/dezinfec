@@ -1,0 +1,48 @@
+<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Управление</title>
+<style>body{font-family:system-ui;max-width:760px;margin:30px auto;padding:0 16px}input,textarea,button{font:inherit;padding:8px;margin:4px}textarea{width:100%;box-sizing:border-box}section{border-top:1px solid #ccc;padding:8px 0}</style>
+<div id="root"></div>
+<script>
+const root = document.getElementById('root')
+let token = ''
+const api = async (url, method = 'GET', body) => {
+  const r = await fetch('/api/' + url, { method, headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token }, body: body && JSON.stringify(body) })
+  const data = await r.json(); if (!r.ok) throw new Error(data.error); return data
+}
+const h = (tag, props = {}, ...kids) => { const el = Object.assign(document.createElement(tag), props); el.append(...kids.flat()); return el }
+const run = fn => async () => { try { await fn() } catch (e) { alert(e.message) } }
+const act = (label, fn) => h('button', { onclick: run(async () => { await fn(); await show() }) }, label)
+
+const shrink = file => new Promise((ok, no) => { const img = new Image(); img.onload = () => { const k = Math.min(1, 900 / img.width), c = h('canvas', { width: img.width * k, height: img.height * k }); c.getContext('2d').drawImage(img, 0, 0, c.width, c.height); URL.revokeObjectURL(img.src); ok(c.toDataURL('image/jpeg', 0.7)) }; img.onerror = no; img.src = URL.createObjectURL(file) })
+function widgetsView(w) {
+  const hours = h('input', { value: w.hours || '', placeholder: '09:00-20:00' }), promo = h('input', { value: w.promo || '', placeholder: 'Текст акции' }), end = h('input', { type: 'datetime-local', value: w.promoEnd || '' })
+  const calc = h('textarea', { rows: 4, value: w.calc || '', placeholder: 'Услуга|цена, по одной в строке' })
+  const waiter = h('input', { type: 'checkbox', checked: !!w.waiter })
+  const photo = name => { const el = h('input', { type: 'file', accept: 'image/*' }); el.data = w[name] || ''; el.onchange = run(async () => { if (el.files[0]) el.data = await shrink(el.files[0]) }); return el }
+  const before = photo('before'), after = photo('after')
+  return [h('h2', {}, 'Функции сайта (пустое поле выключает)'), h('p', {}, 'Часы работы: ', hours), h('p', {}, 'Акция: ', promo, ' до ', end), h('p', {}, 'Калькулятор:'), calc,
+    h('p', {}, 'Фото «до»: ', before, w.before ? ' загружено' : ''), h('p', {}, 'Фото «после»: ', after, w.after ? ' загружено' : ''), h('p', {}, waiter, 'Кнопка «Вызвать официанта» (по QR стола)'),
+    act('Сохранить функции', () => api('manage/widgets', 'POST', { hours: hours.value.trim(), promo: promo.value, promoEnd: end.value, calc: calc.value, before: before.data, after: after.data, waiter: waiter.checked }))]
+}
+
+async function show() {
+  const d = await api('manage')
+  const title = h('input', { placeholder: 'Заголовок статьи' }), body = h('textarea', { placeholder: 'Текст', rows: 6 })
+  const subject = h('input', { placeholder: 'Тема письма' }), letter = h('textarea', { placeholder: 'Письмо подписчикам', rows: 4 })
+  const code = h('input', { placeholder: 'Номер (пусто: создать новый)' }), state = h('input', { placeholder: 'Статус: «Готов» или «Сертификат 1000 сом»' })
+  const phone = h('input', { type: 'tel', placeholder: 'Телефон гостя' }), stamp = h('b')
+  root.replaceChildren(
+    h('h2', {}, 'Заказы и сертификаты (гость проверяет на /status)'), code, state, act('Сохранить номер', () => api('manage/codes', 'POST', { code: code.value, status: state.value })),
+    ...d.codes.slice(0, 50).map(c => h('section', {}, c.code + ' · ' + c.status, h('button', { onclick: () => { code.value = c.code; state.value = c.status; code.scrollIntoView() } }, 'Изменить'))),
+    h('h2', {}, 'Карта лояльности (6-й раз бесплатно)'), phone, h('button', { onclick: run(async () => { const r = await api('manage/loyalty', 'POST', { phone: phone.value }); stamp.textContent = r.free ? ' Этот раз бесплатно!' : ' Отметок: ' + r.count % 6 + ' из 6' }) }, 'Отметить визит'), stamp,
+    ...widgetsView(d.widgets),
+    h('h2', {}, 'Клиенты'), ...d.clients.map(c => {
+      const status = h('input', { value: c.status || '', placeholder: 'Статус' }), note = h('input', { value: c.note || '', placeholder: 'Заметка' })
+      return h('section', {}, (c.name + ' ' + c.key + ' · заявок: ' + c.requests), h('br'), status, note, act('Сохранить', () => api('manage/client', 'POST', { key: c.key, status: status.value, note: note.value })))
+    }),
+    h('h2', {}, 'Отзывы'), ...d.reviews.map(r => h('section', {}, r.name + ' (' + r.stars + '★): ' + r.body, h('br'), r.ok ? 'Опубликован ' : act('Опубликовать', () => api('manage/reviews/' + r.id, 'POST')), act('Удалить', () => api('manage/reviews/' + r.id, 'DELETE')))),
+    h('h2', {}, 'Блог'), title, body, act('Опубликовать статью', () => api('manage/posts', 'POST', { title: title.value, body: body.value })), ...d.posts.map(p => h('section', {}, p.date + ' · ' + p.title, act('Удалить', () => api('manage/posts/' + p.id, 'DELETE')))),
+    h('h2', {}, 'Рассылка (до 100 адресов)'), subject, letter, h('button', { onclick: run(async () => { if (!confirm('Отправить всем подписчикам?')) return; const r = await api('manage/newsletter', 'POST', { subject: subject.value, body: letter.value }); alert('Отправлено: ' + r.sent + ', ошибок: ' + r.failed) }) }, 'Отправить'))
+}
+const password = h('input', { type: 'password', placeholder: 'Пароль администратора' })
+root.append(h('h1', {}, 'Управление'), password, h('button', { onclick: run(async () => { token = (await api('admin/login', 'POST', { password: password.value })).token; await show() }) }, 'Войти'))
+</script></html>
